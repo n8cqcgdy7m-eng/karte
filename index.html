@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <title>Karte ohne Sidebar</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css" />
+<script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css" />
+<script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js"></script>
+
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    html, body { height:100%; margin:0; }
+    #map { height:100%; width:100%; }
+    .circle-icon {
+      border-radius: 50%;
+      border: 3px solid #ff0000;
+      overflow: hidden;
+    }
+	.circle-icon {
+  border-radius: 50%;
+  border: 3px solid #ff0000;
+  overflow: hidden;
+  animation: blink 1s infinite; /* sorgt für Blinken */
+}
+
+@keyframes blink {
+  0%   { opacity: 1; }
+  50%  { opacity: 0.3; }
+  100% { opacity: 1; }
+}
+
+  </style>
+</head>
+<body>
+  <!-- Karte -->
+  <div id="map"></div>
+
+  <!-- Modal -->
+  <div class="modal fade" id="pointModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">Punkt setzen</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="text" id="pointTitle" class="form-control mb-2" placeholder="Titel">
+          <textarea id="pointDesc" class="form-control mb-2" placeholder="Beschreibung"></textarea>
+          <input type="color" id="pointColor" class="form-control form-control-color mb-2" value="#ff0000">
+          <input type="range" id="pointSize" class="form-range mb-2" min="50" max="150" value="80">
+          <span id="sizeValue">80 px</span>
+          <input type="file" id="pointImage" class="form-control mb-2" accept="image/*">
+          <input type="text" id="pointImageUrl" class="form-control mb-2" placeholder="Bild-URL">
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="savePoint" class="btn btn-success" data-bs-dismiss="modal">Speichern</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+// Basiskarten
+const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; OpenStreetMap contributors'
+});
+const satelliteLayer = L.tileLayer(
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  { attribution: 'Tiles © Esri' }
+);
+
+// Karte initialisieren
+const map = L.map('map', {
+  center: [50.817, 10.233], // Startpunkt
+  zoom: 13,
+  layers: [osmLayer]
+});
+L.control.layers({ "Standard": osmLayer, "Satellit": satelliteLayer }).addTo(map);
+
+// Maßstabsleiste
+L.control.scale().addTo(map);
+
+let clickLatLng = null;
+let editMarker = null;
+
+// Slider Wert anzeigen
+const sizeSlider = document.getElementById("pointSize");
+const sizeValue = document.getElementById("sizeValue");
+sizeSlider.oninput = () => { sizeValue.textContent = sizeSlider.value + " px"; };
+
+// Klick auf Karte -> neuer Punkt
+map.on('click', function(e) {
+  clickLatLng = e.latlng;
+  editMarker = null;
+  resetForm();
+  const modal = new bootstrap.Modal(document.getElementById('pointModal'));
+  modal.show();
+});
+
+// Speichern
+document.getElementById("savePoint").onclick = () => {
+  const title = document.getElementById("pointTitle").value || "Ohne Titel";
+  const desc = document.getElementById("pointDesc").value || "";
+  const color = document.getElementById("pointColor").value;
+  const size = parseInt(document.getElementById("pointSize").value, 10);
+  const urlInput = document.getElementById("pointImageUrl").value.trim();
+  const fileInput = document.getElementById("pointImage");
+
+  if (editMarker) {
+    updateMarker(editMarker, title, desc, color, size, fileInput, urlInput);
+  } else {
+    if (fileInput.files && fileInput.files[0]) {
+      const reader = new FileReader();
+      reader.onload = e => createMarker(clickLatLng, title, desc, color, size, e.target.result);
+      reader.readAsDataURL(fileInput.files[0]);
+    } else {
+      createMarker(clickLatLng, title, desc, color, size, urlInput || null);
+    }
+  }
+  resetForm();
+};
+
+function createMarker(latlng, title, desc, color, size, imgSrc) {
+  const html = `<div class="circle-icon" style="width:${size}px;height:${size}px;border-color:${color};">
+    ${imgSrc ? `<img src="${imgSrc}" style="width:100%;height:100%;object-fit:cover;">` : ""}
+  </div>`;
+  const icon = L.divIcon({ html: html, className: "", iconSize: [size, size] });
+  const marker = L.marker(latlng, { icon: icon }).addTo(map);
+  marker.options.meta = { title, desc, color, size, imgSrc };
+
+  marker.bindPopup(`<h5>${title}</h5><p>${desc}</p>
+    <b>Farbe:</b> ${color}<br><b>Größe:</b> ${size}px<br>
+    <button class="btn btn-sm btn-warning" onclick="editPoint(${marker._leaflet_id})">Bearbeiten</button>
+    <button class="btn btn-sm btn-danger" onclick="deletePoint(${marker._leaflet_id})">Löschen</button>`);
+
+  return marker;
+}
+
+function updateMarker(marker, title, desc, color, size, fileInput, urlInput) {
+  if (fileInput.files && fileInput.files[0]) {
+    const reader = new FileReader();
+    reader.onload = e => applyMarkerUpdate(marker, title, desc, color, size, e.target.result);
+    reader.readAsDataURL(fileInput.files[0]);
+  } else {
+    applyMarkerUpdate(marker, title, desc, color, size, urlInput || marker.options.meta.imgSrc);
+  }
+}
+
+function applyMarkerUpdate(marker, title, desc, color, size, imgSrc) {
+  const html = `<div class="circle-icon" style="width:${size}px;height:${size}px;border-color:${color};">
+    ${imgSrc ? `<img src="${imgSrc}" style="width:100%;height:100%;object-fit:cover;">` : ""}
+  </div>`;
+  const icon = L.divIcon({ html: html, className: "", iconSize: [size, size] });
+  marker.setIcon(icon);
+  marker.options.meta = { title, desc, color, size, imgSrc };
+  marker.bindPopup(`<h5>${title}</h5><p>${desc}</p>
+    <b>Farbe:</b> ${color}<br><b>Größe:</b> ${size}px<br>
+    <button class="btn btn-sm btn-warning" onclick="editPoint(${marker._leaflet_id})">Bearbeiten</button>
+    <button class="btn btn-sm btn-danger" onclick="deletePoint(${marker._leaflet_id})">Löschen</button>`);
+}
+
+// Bearbeiten
+window.editPoint = function(id) {
+  const marker = map._layers[id];
+  if (!marker) return;
+  editMarker = marker;
+  clickLatLng = marker.getLatLng();
+  const meta = marker.options.meta;
+  document.getElementById("pointTitle").value = meta.title;
+  document.getElementById("pointDesc").value = meta.desc;
+  document.getElementById("pointColor").value = meta.color;
+  document.getElementById("pointSize").value = meta.size;
+  sizeValue.textContent = meta.size + " px";
+  document.getElementById("pointImageUrl").value = meta.imgSrc && meta.imgSrc.startsWith("http") ? meta.imgSrc : "";
+  const modal = new bootstrap.Modal(document.getElementById('pointModal'));
+  modal.show();
+};
+
+// Löschen
+window.deletePoint = function(id) {
+  const marker = map._layers[id];
+  if (marker) {
+    map.removeLayer(marker);
+  }
+};
+
+// Formular zurücksetzen
+function resetForm() {
+  document.getElementById("pointTitle").value = "";
+  document.getElementById("pointDesc").value = "";
+  document.getElementById("pointColor").value = "#ff0000";
+  document.getElementById("pointSize").value = 80;
+  sizeValue.textContent = "80 px";
+  document.getElementById("pointImage").value = "";
+  document.getElementById("pointImageUrl").value = "";
+}
+
+// 📡 Standort abfragen
+map.locate({ setView: true, maxZoom: 16, timeout: 10000 });
+
+// Standort gefunden
+map.on('locationfound', e => {
+  const marker = L.marker(e.latlng).addTo(map);
+
+  // Popup mit Bild
+  marker.bindPopup(`
+    <h5>📍 Hier bist du!</h5>
+    <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/6/6e/Bad_Salzungen.jpg/320px-Bad_Salzungen.jpg" 
+         alt="Mein Standort" style="width:100%;border-radius:8px;margin-top:5px;">
+  `).openPopup();
+
+  // Kreis um Standort
+  L.circle(e.latlng, {
+    radius: e.accuracy,
+    color: 'blue',
+    fillColor: '#30f',
+    fillOpacity: 0.2
+  }).addTo(map);
+});
+
+// Fehler abfangen
+map.on('locationerror', e => {
+  alert("Standort konnte nicht ermittelt werden: " + e.message);
+});
+
+</script>
+</body>
+</html>
